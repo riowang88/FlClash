@@ -6,6 +6,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net"
 	"net/http"
@@ -75,6 +76,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/profiles/{id}", s.auth(s.deleteProfile))
 	mux.HandleFunc("POST /api/profiles/{id}/update", s.auth(s.updateProfile))
 	mux.HandleFunc("POST /api/profiles/{id}/use", s.auth(s.useProfile))
+	mux.HandleFunc("GET /api/profiles/{id}/rules", s.auth(s.profileRules))
 	mux.HandleFunc("GET /api/export", s.auth(s.export))
 	mux.HandleFunc("/api/core/", s.auth(s.core.ServeHTTP))
 	return mux
@@ -284,6 +286,25 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) useProfile(w http.ResponseWriter, r *http.Request) {
 	ok(w, s.svc.UseProfile(r.PathValue("id")))
+}
+
+func (s *Server) profileRules(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if st := s.svc.store.Snapshot(); st.Profile(id) == nil {
+		fail(w, http.StatusNotFound, errors.New("订阅不存在"))
+		return
+	}
+	b, err := os.ReadFile(s.svc.store.ProfilePath(id))
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	rules, err := SubscriptionRules(b)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rules": rules})
 }
 
 // export bundles state.json (without the password hash) and every profile.

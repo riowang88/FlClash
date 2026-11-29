@@ -25,6 +25,7 @@ type Settings struct {
 
 type Override struct {
 	PrependRules  []string `json:"prependRules"`
+	RemovedRules  []string `json:"removedRules"`
 	ExcludeFilter string   `json:"excludeFilter"`
 }
 

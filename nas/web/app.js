@@ -1,9 +1,9 @@
 (function () {
   const { S } = M, $ = s => document.querySelector(s), view = $('#view');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const VIEWS = ['overview', 'proxies', 'profiles', 'connections', 'logs', 'config'];
+  const VIEWS = ['overview', 'proxies', 'rules', 'profiles', 'connections', 'logs', 'config'];
   const modeName = { rule: '规则', global: '全局', direct: '直连' };
-  let curGroup = '', cur = 'overview', connQ = '', logLv = 'all', logPaused = false, drawer = null, busy = false, tt;
+  let curGroup = '', cur = 'overview', connQ = '', ruleQ = '', logLv = 'all', logPaused = false, drawer = null, busy = false, tt;
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2600); };
   const copy = (txt, msg) => M.copy(txt, ok => toast(ok ? msg : '复制失败，请手动选中复制'));
   const lat = (d, t) => t ? '<span class="spin" aria-label="测速中"></span>' : `<span class="lat ${M.latClass(d)}">${M.latText(d)}</span>`;
@@ -14,6 +14,21 @@
     if (g.type === 'Selector') return '手动选择';
     if (g.fixed) return g.fixed === g.now ? `已固定，${g.note}已暂停` : `已固定为 ${esc(g.fixed)}，它当前不可用，暂时改用其他节点`;
     return '自动 · ' + g.note + (PICKABLE.has(g.type) ? '，点节点可固定' : '');
+  }
+  const RULE_TYPES = ['DOMAIN-SUFFIX', 'DOMAIN', 'DOMAIN-KEYWORD', 'DOMAIN-REGEX', 'GEOSITE', 'IP-CIDR', 'IP-CIDR6', 'IP-SUFFIX', 'IP-ASN', 'GEOIP', 'SRC-IP-CIDR', 'DST-PORT', 'SRC-PORT', 'RULE-SET', 'MATCH'];
+  const NO_RESOLVE = new Set(['IP-CIDR', 'IP-CIDR6', 'IP-SUFFIX', 'IP-ASN', 'GEOIP']);
+  const RULE_HINT = { 'DOMAIN-SUFFIX': 'example.com', DOMAIN: 'www.example.com', 'DOMAIN-KEYWORD': 'google', 'DOMAIN-REGEX': '^.*\\.example\\.com$', GEOSITE: 'cn', 'IP-CIDR': '192.168.1.0/24', 'IP-CIDR6': 'fd00::/8', 'IP-SUFFIX': '8.8.8.8/24', 'IP-ASN': '13335', GEOIP: 'CN', 'SRC-IP-CIDR': '192.168.1.20/32', 'DST-PORT': '22', 'SRC-PORT': '7777', 'RULE-SET': '订阅里 rule-providers 的名称', MATCH: '' };
+  const curOverride = () => { const p = S.profiles.find(x => x.current); return p ? p.override : null; };
+  const ruleRow = (r, btns, cls) => `<div class="row rule ${cls || ''}"><code class="grow">${esc(r)}</code>${btns}</div>`;
+  function subRuleRows() {
+    if (!S.subRules) return '<div class="empty"><span class="spin"></span></div>';
+    const o = curOverride(), removed = new Set(o.removedRules || []), q = ruleQ.toLowerCase();
+    const list = S.subRules.map((r, i) => [r, i]).filter(([r]) => !q || r.toLowerCase().includes(q));
+    if (!list.length) return `<div class="empty">${q ? '没有匹配的规则' : '订阅里没有规则'}</div>`;
+    return list.slice(0, 300).map(([r, i]) => removed.has(r)
+      ? ruleRow(r, `<button class="btn sm ghost" data-rrestore="${i}">恢复</button>`, 'off')
+      : ruleRow(r, `<button class="btn sm danger" data-rdel="${i}">删除</button>`)).join('')
+      + (list.length > 300 ? `<div class="empty">只显示前 300 条，共 ${list.length} 条，用搜索缩小范围</div>` : '');
   }
   async function act(fn, okMsg) {
     try { await fn(); if (okMsg) toast(okMsg); } catch (e) { if (e.status !== 401) toast(e.message || '操作失败'); }
@@ -74,6 +89,27 @@
         <div style="display:flex;gap:8px">${g.fixed ? `<button class="btn sm ghost" data-unfix="${esc(g.name)}">恢复自动</button>` : ''}<button class="btn sm pearl" data-test-group="${esc(g.name)}">测速</button></div></div>
         <div class="nodes">${g.all.map(n => { const nd = S.byName[n]; const isGroup = S.groups.some(x => x.name === n); return `<button class="node" aria-pressed="${g.now === n}" data-g="${esc(g.name)}" data-n="${esc(n)}" ${PICKABLE.has(g.type) ? '' : 'disabled'}>
           <span class="n">${esc(n)}</span><span class="m"><span>${nd ? nd.type : (n === 'DIRECT' ? '直连' : n === 'REJECT' ? '拒绝' : isGroup ? '策略组 · ' + esc((S.groups.find(x => x.name === n) || {}).now || '') : '')}</span>${nd ? lat(nd.delay, nd.testing) : isGroup ? `<span class="enter" data-gtab="${esc(n)}">查看 ›</span>` : ''}</span></button>`; }).join('')}</div></section>`).join('')}`;
+    },
+    rules() {
+      const o = curOverride(), p = S.profiles.find(x => x.current);
+      if (!o) return `<div class="head"><div><h1>规则</h1></div></div><div class="card empty">还没有正在使用的订阅。先到<a href="#profiles">订阅</a>添加一个。</div>`;
+      const custom = (o.prependRules || []).map(x => x.trim()).filter(x => x && !x.startsWith('#'));
+      const targets = ['DIRECT', 'REJECT', 'REJECT-DROP'].concat(S.groups.filter(g => g.name !== 'GLOBAL').map(g => g.name));
+      const removedN = S.subRules ? S.subRules.filter(r => (o.removedRules || []).includes(r)).length : 0;
+      return `<div class="head"><div><h1>规则</h1><p class="sub">${esc(p.name)} · 从上到下匹配，命中即停止。改动立即生效，订阅更新后仍保留</p></div></div>
+      <div class="card"><div class="card-h"><div><h2>自定义规则</h2><div class="label">排在订阅规则之前，优先匹配</div></div><span class="pill num">${custom.length} 条</span></div>
+        <form id="rule-form" class="rule-form">
+          <select class="field" id="r-type" aria-label="规则类型">${RULE_TYPES.map(t => `<option>${t}</option>`).join('')}</select>
+          <input class="field" id="r-payload" aria-label="匹配内容" placeholder="${esc(RULE_HINT['DOMAIN-SUFFIX'])}" autocomplete="off">
+          <select class="field" id="r-target" aria-label="目标">${targets.map(t => `<option>${esc(t)}</option>`).join('')}</select>
+          <label class="label nr" hidden><input type="checkbox" id="r-nr"> no-resolve</label>
+          <button class="btn" type="submit">添加</button>
+        </form>
+        <div class="label" id="r-err" style="color:var(--bad)"></div>
+        <div class="rows">${custom.length ? custom.map((r, i) => ruleRow(r, `<button class="btn sm pearl" data-rup="${i}" ${i ? '' : 'disabled'} aria-label="上移">↑</button><button class="btn sm pearl" data-rdown="${i}" ${i < custom.length - 1 ? '' : 'disabled'} aria-label="下移">↓</button><button class="btn sm danger" data-rcdel="${i}">删除</button>`)).join('') : '<div class="empty">还没有自定义规则</div>'}</div></div>
+      <div class="card"><div class="card-h"><div><h2>订阅规则</h2><div class="label">${S.subRules ? `${S.subRules.length} 条${removedN ? `，已删除 ${removedN} 条` : ''}` : '读取中'}</div></div>
+        <input class="search" id="rule-q" type="search" placeholder="搜索规则" value="${esc(ruleQ)}"></div>
+        <div class="rows" id="sub-rules">${subRuleRows()}</div></div>`;
     },
     profiles() {
       return `<div class="head"><div><h1>订阅</h1><p class="sub">订阅按设定间隔在后台自动更新，NAS 重启后照常继续</p></div><button class="btn" data-add>添加订阅</button></div>
@@ -170,7 +206,10 @@
     chrome(); live();
     const t = view.querySelector('#term'); if (t) t.scrollTop = t.scrollHeight;
   }
-  function go() { const h = location.hash.slice(1); cur = VIEWS.includes(h) ? h : 'overview'; drawer = null; render(); window.scrollTo(0, 0); }
+  function go() {
+    const h = location.hash.slice(1); cur = VIEWS.includes(h) ? h : 'overview'; drawer = null; render(); window.scrollTo(0, 0);
+    if (cur === 'rules' && !S.subRules && S.ready) M.loadRules().catch(e => { if (e.status !== 401) toast(e.message); });
+  }
 
   function addDrawer() {
     return `<div class="drawer" data-dclose><form class="panel" id="add-form"><h2 style="font-size:24px">添加订阅</h2>
@@ -214,6 +253,17 @@
     else if (t.hasAttribute('data-add')) { drawer = addDrawer; render(); $('#a-url').focus(); }
     else if (d.src) { document.querySelectorAll('[data-src]').forEach(b => b.setAttribute('aria-pressed', b === t)); $('#src-url').hidden = d.src !== 'url'; $('#src-text').hidden = d.src !== 'text'; $('#a-submit').textContent = d.src === 'url' ? '下载并添加' : '添加'; }
     else if (d.close) act(() => M.closeConn(d.close));
+    else if (d.rup !== undefined || d.rdown !== undefined || d.rcdel !== undefined) {
+      const o = curOverride(), list = o.prependRules.map(x => x.trim()).filter(x => x && !x.startsWith('#'));
+      if (d.rcdel !== undefined) list.splice(+d.rcdel, 1);
+      else { const i = +(d.rup !== undefined ? d.rup : d.rdown), j = d.rup !== undefined ? i - 1 : i + 1; [list[i], list[j]] = [list[j], list[i]]; }
+      act(() => M.saveRules(list, o.removedRules || []), d.rcdel !== undefined ? '规则已删除' : '');
+    }
+    else if (d.rdel !== undefined || d.rrestore !== undefined) {
+      const o = curOverride(), r = S.subRules[+(d.rdel !== undefined ? d.rdel : d.rrestore)], removed = (o.removedRules || []).filter(x => x !== r);
+      if (d.rdel !== undefined) removed.push(r);
+      act(() => M.saveRules(o.prependRules || [], removed), d.rdel !== undefined ? '订阅规则已删除' : '订阅规则已恢复');
+    }
     else if (t.hasAttribute('data-closeall')) { if (d.confirm) act(() => M.closeAll(), '已断开全部连接'); else { d.confirm = 1; t.textContent = '确认全部断开？'; } }
     else if (d.lv) { logLv = d.lv; render(); }
     else if (t.hasAttribute('data-pause')) { logPaused = !logPaused; render(); }
@@ -246,21 +296,42 @@
     }
     if (f.id === 'ovr-form') {
       const id = f.dataset.id, auto = $('#o-auto');
-      const body = { name: $('#o-name').value, override: { prependRules: $('#o-rules').value.split('\n'), excludeFilter: $('#o-excl').value.trim() } };
+      const body = { name: $('#o-name').value, override: Object.assign({}, S.profiles.find(x => x.id === id).override, { prependRules: $('#o-rules').value.split('\n'), excludeFilter: $('#o-excl').value.trim() }) };
       if (auto) body.autoHours = Math.max(0, +auto.value || 0);
       try { await M.patchProfile(id, body); drawer = null; render(); toast('覆写已保存'); } catch (err) { $('#o-err').textContent = err.message; }
+    }
+    if (f.id === 'rule-form' && !busy) {
+      const type = $('#r-type').value, payload = $('#r-payload').value.trim(), target = $('#r-target').value;
+      if (type !== 'MATCH' && !payload) { $('#r-err').textContent = '请填写匹配内容'; return; }
+      if (/[,\s]/.test(payload)) { $('#r-err').textContent = '匹配内容不能含逗号或空格'; return; }
+      const rule = type === 'MATCH' ? `MATCH,${target}` : `${type},${payload},${target}` + (NO_RESOLVE.has(type) && $('#r-nr').checked ? ',no-resolve' : '');
+      const o = curOverride(), list = (o.prependRules || []).map(x => x.trim()).filter(x => x && !x.startsWith('#'));
+      if (list.includes(rule)) { $('#r-err').textContent = '这条规则已经存在'; return; }
+      busy = true;
+      try { await M.saveRules([rule].concat(list), o.removedRules || []); toast('规则已添加'); } catch (err) { if (err.status !== 401) $('#r-err').textContent = err.message; } finally { busy = false; }
     }
     if (f.id === 'pw-form') {
       const pw = $('#s-pw').value;
       act(() => M.setPassword(pw), pw ? '访问密码已设置' : '已取消访问密码');
     }
   });
-  document.addEventListener('input', e => { if (e.target.id === 'conn-q') { connQ = e.target.value; live(); } });
+  document.addEventListener('input', e => {
+    if (e.target.id === 'conn-q') { connQ = e.target.value; live(); }
+    if (e.target.id === 'rule-q') { ruleQ = e.target.value; $('#sub-rules').innerHTML = subRuleRows(); }
+  });
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'r-type') return;
+    const t = e.target.value, pl = $('#r-payload');
+    pl.placeholder = RULE_HINT[t]; pl.disabled = t === 'MATCH'; if (t === 'MATCH') pl.value = '';
+    view.querySelector('.rule-form .nr').hidden = !NO_RESOLVE.has(t);
+  });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && drawer) { drawer = null; render(); } });
   M.on(k => {
     if (k === 'tick') { if (S.ready && !S.needLogin) live(); }
     else if (k === 'login') render();
-    else if (!drawer && (cur !== 'config' || k === 'settings' || k === 'all')) render();
+    else if (drawer) return;
+    else if (cur === 'rules') { if (k === 'rules' || k === 'all') render(); }
+    else if (k !== 'rules' && (cur !== 'config' || k === 'settings' || k === 'all')) render();
   });
   window.addEventListener('hashchange', go);
   M.boot().then(go).catch(e => { view.innerHTML = `<div class="card empty">无法连接后端：${esc(e.message)}</div>`; });

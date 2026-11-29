@@ -17,6 +17,8 @@ proxy-groups:
   - {name: PROXY, type: select, proxies: [HK 01, 剩余流量 100G]}
   - {name: ONLY-INFO, type: select, proxies: [剩余流量 100G]}
 rules:
+  - DOMAIN,b.example,PROXY
+  - DOMAIN-SUFFIX,c.example,PROXY
   - MATCH,PROXY
 `
 
@@ -56,7 +58,7 @@ func TestBuildConfigForcesNASInbound(t *testing.T) {
 func TestBuildConfigOverride(t *testing.T) {
 	doc := build(t, Override{PrependRules: []string{"# note", "DOMAIN-SUFFIX,nas.home.arpa,DIRECT", ""}, ExcludeFilter: "剩余"})
 	rules := doc["rules"].([]any)
-	if len(rules) != 2 || rules[0] != "DOMAIN-SUFFIX,nas.home.arpa,DIRECT" {
+	if len(rules) != 4 || rules[0] != "DOMAIN-SUFFIX,nas.home.arpa,DIRECT" {
 		t.Fatalf("rules: %v", rules)
 	}
 	if n := len(doc["proxies"].([]any)); n != 1 {
@@ -97,5 +99,26 @@ func TestDefaultProfileIsValid(t *testing.T) {
 	}
 	if err := Validate(out); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBuildConfigRemovedRules(t *testing.T) {
+	doc := build(t, Override{
+		PrependRules: []string{"DOMAIN,a.example,DIRECT"},
+		RemovedRules: []string{"DOMAIN,b.example,PROXY", "  "},
+	})
+	rules := doc["rules"].([]any)
+	if len(rules) != 3 || rules[0] != "DOMAIN,a.example,DIRECT" || rules[1] != "DOMAIN-SUFFIX,c.example,PROXY" {
+		t.Fatalf("rules: %v", rules)
+	}
+}
+
+func TestSubscriptionRules(t *testing.T) {
+	got, err := SubscriptionRules([]byte(sampleSub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[1] != "DOMAIN-SUFFIX,c.example,PROXY" {
+		t.Fatalf("rules: %v", got)
 	}
 }

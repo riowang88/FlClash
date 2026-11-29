@@ -5,7 +5,7 @@
     ports: { mixed: 7890 }, allowLan: true, passwordSet: false, coreVersion: '', version: '',
     nodes: [], byName: {}, groups: [], profiles: [], current: '', devices: [],
     conns: [], logs: [], traffic: { up: Array(60).fill(0), down: Array(60).fill(0) }, total: { up: 0, down: 0 },
-    settings: null, uptime: 0,
+    settings: null, uptime: 0, subRules: null,
   };
   const GROUP_TYPES = new Set(['Selector', 'URLTest', 'Fallback', 'LoadBalance', 'Relay']);
   const subs = new Set();
@@ -35,7 +35,7 @@
       id: p.id, name: p.name, url: p.url || null, auto: p.autoHours, nodes: p.nodes, lastError: p.lastError || '',
       used: p.total ? GB(p.upload + p.download) : null, total: p.total ? GB(p.total) : null,
       expire: d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : null,
-      updated: relTime(p.updatedAt), current: p.id === current, updating: prev ? prev.updating : false, override: p.override || { prependRules: [], excludeFilter: '' },
+      updated: relTime(p.updatedAt), current: p.id === current, updating: prev ? prev.updating : false, override: { prependRules: (p.override && p.override.prependRules) || [], removedRules: (p.override && p.override.removedRules) || [], excludeFilter: (p.override && p.override.excludeFilter) || '' },
     };
   }
 
@@ -47,6 +47,7 @@
   async function loadProfiles() {
     const r = await req('GET', '/api/profiles');
     const prev = Object.fromEntries(S.profiles.map(p => [p.id, p]));
+    if (r.current !== S.current) S.subRules = null;
     S.current = r.current; S.profiles = (r.profiles || []).map(p => normProfile(p, r.current, prev[p.id]));
   }
   async function loadSettings() { S.settings = await req('GET', '/api/settings'); }
@@ -160,9 +161,18 @@
       };
       return Promise.all(Array.from({ length: 6 }, worker));
     },
+    async loadRules() {
+      S.subRules = S.current ? (await req('GET', `/api/profiles/${S.current}/rules`)).rules || [] : [];
+      emit('rules');
+    },
+    async saveRules(prependRules, removedRules) {
+      const p = S.profiles.find(x => x.current); if (!p) throw new Error('还没有正在使用的订阅');
+      await req('PATCH', `/api/profiles/${p.id}`, { override: Object.assign({}, p.override, { prependRules, removedRules }) });
+      await Promise.all([loadProfiles(), loadProxies()]); emit('rules');
+    },
     async updateProfile(id) {
       const p = S.profiles.find(x => x.id === id); if (p) { p.updating = true; emit('profile'); }
-      try { await req('POST', `/api/profiles/${id}/update`); } finally { if (p) p.updating = false; await loadProfiles(); if (id === S.current) await loadProxies(); emit('profile'); }
+      try { await req('POST', `/api/profiles/${id}/update`); } finally { if (p) p.updating = false; if (id === S.current) S.subRules = null; await loadProfiles(); if (id === S.current) await loadProxies(); emit('profile'); }
     },
     async useProfile(id) { await req('POST', `/api/profiles/${id}/use`); await Promise.all([loadProfiles(), loadProxies(), loadStatus()]); emit('profile'); },
     async addProfile(body) { await req('POST', '/api/profiles', body); await Promise.all([loadProfiles(), loadProxies(), loadStatus()]); emit('profile'); },

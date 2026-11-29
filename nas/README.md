@@ -43,7 +43,7 @@ ghcr.io on the NAS first.
 | File | Role |
 |---|---|
 | `engine.go` | Applies configs to the embedded mihomo and starts the mixed listener (the FlClash fork leaves listeners out of `ApplyConfig`) |
-| `overlay.go` | Builds the running config: strips inbound/controller keys from the subscription, forces NAS settings, adds override rules and node exclusion |
+| `overlay.go` | Builds the running config: strips inbound/controller keys from the subscription, forces NAS settings, adds or removes override rules and excludes nodes |
 | `profile.go` | Downloads subscriptions, reads `subscription-userinfo`, converts share-link lists |
 | `service.go` | Profile lifecycle, auto update, settings, rollback when a config fails to apply |
 | `server.go` | Session auth, `/api/*`, and `/api/core/*` reverse-proxied to the loopback mihomo controller |

@@ -135,6 +135,12 @@ td.host{max-width:260px;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .drawer .panel{width:min(440px,100%);height:100%;background:var(--card);padding:24px max(24px,env(safe-area-inset-right,0px)) 24px 24px;overflow:auto;display:flex;flex-direction:column;gap:16px}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
+.rule-form{display:grid;grid-template-columns:170px minmax(0,1fr) 160px auto auto;gap:8px;align-items:center;margin-bottom:6px}
+.rule-form .nr{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.row.rule{padding:8px 0;gap:8px}
+.row.rule code{font-family:var(--mono);font-size:12.5px;word-break:break-all}
+.row.rule.off code{color:var(--idle);text-decoration:line-through}
+@media (max-width:833px){.rule-form{grid-template-columns:1fr 1fr}.rule-form #r-payload{grid-column:1/-1;grid-row:2}}
 .empty{color:var(--mute);text-align:center;padding:32px 0}
 @media (max-width:1068px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g-hero{grid-template-columns:1fr}}
 @media (max-width:833px){
@@ -174,6 +180,7 @@ body{margin:0}
     <nav id="nav">
       <a href="#overview" data-v="overview"><svg viewBox="0 0 24 24"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/></svg>概览</a>
       <a href="#proxies" data-v="proxies"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/></svg>代理<span class="count" id="c-nodes"></span></a>
+      <a href="#rules" data-v="rules"><svg viewBox="0 0 24 24"><path d="M4 6h10M4 12h16M4 18h7"/><path d="M17 4l3 2-3 2M14 16l3 2-3 2"/></svg>规则</a>
       <a href="#profiles" data-v="profiles"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></svg>订阅<span class="count" id="c-prof"></span></a>
       <a href="#connections" data-v="connections"><svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>连接<span class="count num" id="c-conn"></span></a>
       <a href="#logs" data-v="logs"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 10h14M5 14h9M5 18h6"/></svg>日志</a>

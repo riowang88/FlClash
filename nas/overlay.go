@@ -87,6 +87,9 @@ func BuildConfig(raw []byte, s Settings, o Override, secret string) ([]byte, err
 		}
 		excludeProxies(doc, re)
 	}
+	if removed := cleanLines(o.RemovedRules); len(removed) > 0 {
+		removeRules(doc, removed)
+	}
 	if rules := cleanLines(o.PrependRules); len(rules) > 0 {
 		existing, _ := doc["rules"].([]any)
 		merged := make([]any, 0, len(rules)+len(existing))
@@ -132,6 +135,41 @@ func excludeProxies(doc map[string]any, re *regexp.Regexp) {
 		}
 		m["proxies"] = out
 	}
+}
+
+func removeRules(doc map[string]any, removed []string) {
+	drop := map[string]bool{}
+	for _, r := range removed {
+		drop[r] = true
+	}
+	existing, _ := doc["rules"].([]any)
+	kept := make([]any, 0, len(existing))
+	for _, r := range existing {
+		if s, ok := r.(string); ok && drop[strings.TrimSpace(s)] {
+			continue
+		}
+		kept = append(kept, r)
+	}
+	if existing != nil {
+		doc["rules"] = kept
+	}
+}
+
+// SubscriptionRules lists the rules a stored profile carries, before overrides.
+func SubscriptionRules(raw []byte) ([]string, error) {
+	var doc struct {
+		Rules []any `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(doc.Rules))
+	for _, r := range doc.Rules {
+		if s, ok := r.(string); ok {
+			out = append(out, strings.TrimSpace(s))
+		}
+	}
+	return out, nil
 }
 
 func cleanLines(lines []string) []string {
